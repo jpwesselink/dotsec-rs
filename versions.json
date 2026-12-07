@@ -49,6 +49,10 @@
     {
       "label": "#57 release-plz-2026-07-14T09-03-15Z",
       "path": "/pr-57/"
+    },
+    {
+      "label": "#70 harden/redaction-variants-forbid-unsafe",
+      "path": "/pr-70/"
     }
   ],
   "latest": "/v7.0.1/"
