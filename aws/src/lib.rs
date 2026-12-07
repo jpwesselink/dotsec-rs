@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use aws_config::{meta::region::RegionProviderChain, BehaviorVersion};
 use thiserror::Error;
 use zeroize::Zeroizing;

@@ -102,7 +102,7 @@ dotsec show --output-format text         # formatted text
 
 ## `dotsec run`
 
-Decrypt `.sec` in memory and inject env vars into a child process. Encrypted values are automatically redacted from stdout/stderr.
+Decrypt `.sec` in memory and inject env vars into a child process. Encrypted values are automatically redacted from stdout/stderr — the raw value plus its JSON-escaped, URL-encoded and base64 forms. Redaction catches accidental logging; it is not a security boundary (the child process holds every value).
 
 Before starting your command, `run` validates the file — inline directives and `dotsec.schema`, the same rules as [`dotsec validate`](#dotsec-validate). On validation errors it refuses to start the command; warnings are printed but don't block. `DOTSEC_PRIVATE_KEY` is removed from the child's environment, so your app gets the decrypted values but never the key.
 

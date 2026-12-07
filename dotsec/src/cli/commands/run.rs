@@ -70,7 +70,8 @@ pub async fn match_args(
         }
 
         let env_vars = dotsec::resolve_env_vars(&lines);
-        let secrets = dotsec::collect_secret_values(&lines, &env_vars);
+        let secrets =
+            dotsec::with_encoded_variants(dotsec::collect_secret_values(&lines, &env_vars));
         debug!(
             "Running: {:?} with {} env vars, {} secrets redacted",
             cmd_parts,
