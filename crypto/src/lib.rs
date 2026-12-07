@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use aes_gcm::{
     aead::{Aead, Generate, KeyInit, Payload},
     Aes256Gcm,

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 pub use dotenv;
 use dotenv::{lines_to_entries, Line, Schema};
 use std::path::Path;
@@ -1155,6 +1157,47 @@ pub fn collect_secret_values(lines: &[Line], env_vars: &[(String, String)]) -> V
     secrets
 }
 
+/// Extend a secret list with the encoded forms a child process commonly prints
+/// a secret in: JSON-escaped, percent-encoded (RFC 3986 unreserved set kept),
+/// and standard base64 with padding stripped (so padded and unpadded output
+/// both match). Forms identical to the raw value are dropped, duplicates
+/// removed, and the result sorted longest first like `collect_secret_values`.
+///
+/// Redaction is a guard against accidental logging, not a security boundary:
+/// the child already holds every value in its environment.
+pub fn with_encoded_variants(secrets: Vec<String>) -> Vec<String> {
+    use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
+
+    let mut out: Vec<String> = Vec::with_capacity(secrets.len() * 4);
+    for secret in secrets {
+        if secret.is_empty() {
+            continue;
+        }
+        if let Ok(quoted) = serde_json::to_string(&secret) {
+            out.push(quoted[1..quoted.len() - 1].to_string());
+        }
+        out.push(percent_encode(&secret));
+        out.push(STANDARD_NO_PAD.encode(secret.as_bytes()));
+        out.push(secret);
+    }
+    out.sort();
+    out.dedup();
+    out.sort_by_key(|b| std::cmp::Reverse(b.len()));
+    out
+}
+
+fn percent_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// Replace all occurrences of secret values in a string with asterisks.
 pub fn redact(line: &str, secrets: &[String]) -> String {
     let mut result = line.to_string();
@@ -1582,6 +1625,51 @@ mod tests {
     fn redact_secret_appearing_multiple_times() {
         let secrets = vec!["tok".to_string()];
         assert_eq!(redact("tok and tok again", &secrets), "*** and *** again");
+    }
+
+    // --- with_encoded_variants ---
+
+    #[test]
+    fn encoded_variants_cover_json_url_and_base64() {
+        let secrets = with_encoded_variants(vec!["p@ss\"w/rd".to_string()]);
+        assert!(secrets.contains(&"p@ss\"w/rd".to_string()), "raw kept");
+        assert!(
+            secrets.contains(&"p@ss\\\"w/rd".to_string()),
+            "json-escaped"
+        );
+        assert!(
+            secrets.contains(&"p%40ss%22w%2Frd".to_string()),
+            "url-encoded"
+        );
+        // base64("p@ss\"w/rd") = "cEBzcyJ3L3Jk" (no padding needed here)
+        assert!(secrets.contains(&"cEBzcyJ3L3Jk".to_string()), "base64");
+    }
+
+    #[test]
+    fn encoded_variants_strip_base64_padding_and_skip_identical_forms() {
+        // "abcd" is identical in JSON and URL form; only raw + base64 remain.
+        let secrets = with_encoded_variants(vec!["abcd".to_string()]);
+        // base64("abcd") = "YWJjZA==" → padding stripped so unpadded output matches too
+        assert_eq!(secrets, vec!["YWJjZA".to_string(), "abcd".to_string()]);
+    }
+
+    #[test]
+    fn encoded_variants_sorted_longest_first_and_deduped() {
+        let secrets = with_encoded_variants(vec!["a b".to_string(), "a b".to_string()]);
+        let mut sorted = secrets.clone();
+        sorted.sort_by_key(|b| std::cmp::Reverse(b.len()));
+        assert_eq!(secrets, sorted);
+        let mut deduped = secrets.clone();
+        deduped.sort();
+        deduped.dedup();
+        assert_eq!(deduped.len(), secrets.len());
+    }
+
+    #[test]
+    fn redact_masks_url_encoded_secret_in_output() {
+        let secrets = with_encoded_variants(vec!["s3cr3t/key+1".to_string()]);
+        let out = redact("GET /cb?token=s3cr3t%2Fkey%2B1 200", &secrets);
+        assert!(!out.contains("s3cr3t%2Fkey%2B1"), "got: {out}");
     }
 
     // --- collect_secret_values ---
